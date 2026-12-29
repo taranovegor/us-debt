@@ -1,0 +1,11 @@
+services:
+    app:
+        image: ghcr.io/taranovegor/us-debt:latest
+        build: .
+        container_name: us_debt_app
+        init: true
+        restart: unless-stopped
+        environment:
+            - TELEGRAM_STICKER_SET
+            - TELEGRAM_USER_ID
+            - TELEGRAM_BOT_TOKEN

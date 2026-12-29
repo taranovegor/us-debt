@@ -1,16 +1,4 @@
-###> IntelliJ ###
 .idea
 *.iml
-out
-gen
-###< IntelliJ ###
-
-###> application ###
-/.env.local
-/.env.local.php
-/.env.*.locals
-/vendor/
-
-/var/log
-!/var/log/.gitkeep
-###< application ###
+/target
+/.env
