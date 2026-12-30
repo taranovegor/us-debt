@@ -3,7 +3,10 @@ mod coverage;
 mod glyph;
 mod sticker;
 
+use std::io::Cursor;
+
 use anyhow::{Context, Result};
+use image::codecs::png::{CompressionType, FilterType, PngEncoder};
 use image::{ImageFormat, RgbImage};
 
 pub use sticker::encode_sticker;
@@ -43,6 +46,18 @@ pub fn render(amount: u64) -> Result<RgbImage> {
         }
     }
     Ok(frame)
+}
+
+pub fn encode_png(picture: &RgbImage) -> Result<Vec<u8>> {
+    let mut png = Cursor::new(Vec::new());
+    picture
+        .write_with_encoder(PngEncoder::new_with_quality(
+            &mut png,
+            CompressionType::Best,
+            FilterType::Adaptive,
+        ))
+        .context("cannot encode the picture")?;
+    Ok(png.into_inner())
 }
 
 fn mix(from: f32, to: f32, share: f32) -> f32 {

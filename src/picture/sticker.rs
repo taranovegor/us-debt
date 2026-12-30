@@ -1,9 +1,8 @@
-use std::io::Cursor;
-
-use anyhow::{Context, Result};
+use anyhow::Result;
 use image::RgbImage;
-use image::codecs::png::{CompressionType, FilterType as PngFilter, PngEncoder};
 use image::imageops::{self, FilterType};
+
+use super::encode_png;
 
 /// Telegram requires one side of a sticker to be exactly this long, in pixels.
 const STICKER_WIDTH: u32 = 512;
@@ -12,15 +11,7 @@ const STICKER_WIDTH: u32 = 512;
 pub fn encode_sticker(frame: &RgbImage) -> Result<Vec<u8>> {
     let height = (frame.height() * STICKER_WIDTH).div_ceil(frame.width());
     let sticker = imageops::resize(frame, STICKER_WIDTH, height, FilterType::CatmullRom);
-    let mut png = Cursor::new(Vec::new());
-    sticker
-        .write_with_encoder(PngEncoder::new_with_quality(
-            &mut png,
-            CompressionType::Best,
-            PngFilter::Adaptive,
-        ))
-        .context("cannot encode the sticker")?;
-    Ok(png.into_inner())
+    encode_png(&sticker)
 }
 
 #[cfg(test)]

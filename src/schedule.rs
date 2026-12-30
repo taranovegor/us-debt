@@ -1,24 +1,29 @@
 use std::thread;
-use std::time::{Duration, SystemTime};
+use std::time::Duration;
 
-use anyhow::{Context, Result};
+use anyhow::Result;
+use jiff::civil::{Time, time};
+use jiff::tz::{self, TimeZone};
+use jiff::{Timestamp, ZonedDateTime};
 
-const DAY: u64 = 24 * 60 * 60;
-/// Seconds after midnight UTC.
-const RUN_TIME: u64 = 5 * 60 * 60;
+const TIME_ZONE: TimeZone = tz::get!("Europe/Berlin");
+/// The US Treasury updates the debt at the end of its business day, late evening in Europe.
+const RUN_TIME: Time = time(10, 0, 0, 0);
 
 const ATTEMPTS: u32 = 6;
 const RETRY_PAUSE: Duration = Duration::from_secs(10 * 60);
 
-/// Runs the job every day at 05:00 UTC and blocks forever.
+/// Runs the job every day at 10:00 Europe/Berlin and blocks forever.
 ///
 /// A failed job runs again after a pause. After the last attempt it waits for the next day.
 pub fn run_daily(job: impl Fn() -> Result<()>) -> Result<()> {
     loop {
-        let next = next_run(unix_time()?);
+        let next = next_run(&Timestamp::now().to_zoned_datetime(TIME_ZONE))?.timestamp();
         // The system clock can be adjusted during the sleep, so one sleep may end too early.
-        while let Some(left) = next.checked_sub(unix_time()?).filter(|left| *left > 0) {
-            thread::sleep(Duration::from_secs(left));
+        while let Ok(left) = Duration::try_from(next.duration_since(Timestamp::now()))
+            && !left.is_zero()
+        {
+            thread::sleep(left);
         }
         run_with_retries(&job, RETRY_PAUSE);
     }
@@ -39,17 +44,14 @@ fn run_with_retries(job: impl Fn() -> Result<()>, pause: Duration) {
     }
 }
 
-fn unix_time() -> Result<u64> {
-    let elapsed = SystemTime::now()
-        .duration_since(SystemTime::UNIX_EPOCH)
-        .context("the system clock is set before 1970")?;
-    Ok(elapsed.as_secs())
-}
-
-/// Returns the first run time after `now`. Both are Unix times in seconds.
-fn next_run(now: u64) -> u64 {
-    let today = now - now % DAY + RUN_TIME;
-    if today > now { today } else { today + DAY }
+/// Returns the first run time after `now`, in the time zone of `now`.
+fn next_run(now: &ZonedDateTime) -> Result<ZonedDateTime> {
+    let today = now.with().time(RUN_TIME).build()?;
+    if today > *now {
+        Ok(today)
+    } else {
+        Ok(now.tomorrow()?.with().time(RUN_TIME).build()?)
+    }
 }
 
 #[cfg(test)]
@@ -59,8 +61,6 @@ mod tests {
     use anyhow::bail;
 
     use super::*;
-
-    const MIDNIGHT: u64 = 20_000 * DAY;
 
     /// Returns how many times a job runs if it fails `failures` times first.
     fn count_runs(failures: u32) -> u32 {
@@ -87,16 +87,37 @@ mod tests {
         assert_eq!(count_runs(u32::MAX), ATTEMPTS);
     }
 
+    fn next_run_after(now: &str) -> String {
+        let now: Timestamp = now.parse().unwrap();
+        let next = next_run(&now.to_zoned_datetime(TIME_ZONE)).unwrap();
+        next.timestamp().to_string()
+    }
+
     #[test]
     fn runs_today_before_run_time() {
-        assert_eq!(next_run(MIDNIGHT), MIDNIGHT + RUN_TIME);
-        assert_eq!(next_run(MIDNIGHT + RUN_TIME - 1), MIDNIGHT + RUN_TIME);
+        assert_eq!(
+            next_run_after("2026-12-30T08:59:59Z"),
+            "2026-12-30T09:00:00Z"
+        );
     }
 
     #[test]
     fn runs_tomorrow_from_run_time_on() {
-        let tomorrow = MIDNIGHT + DAY + RUN_TIME;
-        assert_eq!(next_run(MIDNIGHT + RUN_TIME), tomorrow);
-        assert_eq!(next_run(MIDNIGHT + DAY - 1), tomorrow);
+        assert_eq!(
+            next_run_after("2026-12-30T09:00:00Z"),
+            "2026-12-31T09:00:00Z"
+        );
+    }
+
+    #[test]
+    fn keeps_local_time_when_clocks_change() {
+        assert_eq!(
+            next_run_after("2027-03-27T09:00:00Z"),
+            "2027-03-28T08:00:00Z"
+        );
+        assert_eq!(
+            next_run_after("2027-10-30T08:00:00Z"),
+            "2027-10-31T09:00:00Z"
+        );
     }
 }

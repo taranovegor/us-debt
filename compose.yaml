@@ -9,3 +9,9 @@ services:
             - TELEGRAM_STICKER_SET
             - TELEGRAM_USER_ID
             - TELEGRAM_BOT_TOKEN
+            - TELEGRAM_CHANNEL
+        volumes:
+            - state:/var/lib/us-debt
+
+volumes:
+    state:
